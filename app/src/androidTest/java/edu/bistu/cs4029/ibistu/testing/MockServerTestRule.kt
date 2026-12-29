@@ -46,6 +46,18 @@ class MockServerTestRule : TestRule {
         )
     }
 
+    /** 便捷：入队一个携带 Set-Cookie 的 JSON 响应（模拟 SSO 登录页下发 COOKIE_INFO）。 */
+    fun enqueueJson(body: String, cookie: String) {
+        mockWebServer.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .addHeader("Content-Type", "application/json; charset=utf-8")
+                .addHeader("Set-Cookie", cookie)
+                .body(body)
+                .build()
+        )
+    }
+
     /** 便捷：入队一个重定向响应。 */
     fun enqueueRedirect(location: String) {
         mockWebServer.enqueue(
