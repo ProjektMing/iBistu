@@ -15,16 +15,6 @@
 
 用 .NET 开发校园工具？[bistu-sdk](https://github.com/ProjektMing/bistu-sdk) 已封装统一认证、课表、成绩和空教室查询。还可以在 [BISTU 主题页](https://github.com/topics/bistu) 发现更多校友项目。
 
-## 课程设计小组
-
-| 成员 | 主要贡献 |
-| --- | --- |
-| [@ProjektMing](https://github.com/ProjektMing) | 项目负责人，教务接口适配、课表解析与构建发布 |
-| [@dreamseven7](https://github.com/dreamseven7) | 启动寄语、语录配置与冷启动过渡动画 |
-| [@wsljjjzn](https://github.com/wsljjjzn) | 统一认证、课表缓存、iCal 导出与接口文档 |
-| [@LE0NEEDS](https://github.com/LE0NEEDS) | 周课表、教学日期、考试安排与倒计时 |
-| [@Fufuzka](https://github.com/Fufuzka) | 今日校园、课前提醒与桌面课表小组件 |
-
 ---
 
 ## 功能特性
@@ -238,6 +228,14 @@ if (result.isSuccess) {
 
 ---
 
-## 参与开发
+## 课程设计小组
+
+| 成员 | 主要贡献 |
+| --- | --- |
+| [@ProjektMing](https://github.com/ProjektMing) | 项目负责人，教务接口适配、课表解析与构建发布 |
+| [@dreamseven7](https://github.com/dreamseven7) | 启动寄语、语录配置与冷启动过渡动画 |
+| [@wsljjjzn](https://github.com/wsljjjzn) | 统一认证、课表缓存、iCal 导出与接口文档 |
+| [@LE0NEEDS](https://github.com/LE0NEEDS) | 周课表、教学日期、考试安排与倒计时 |
+| [@Fufuzka](https://github.com/Fufuzka) | 今日校园、课前提醒与桌面课表小组件 |
 
 提交前请阅读 [CODING_STYLE.md](CODING_STYLE.md)。
