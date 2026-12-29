@@ -8,7 +8,7 @@ plugins {
 android {
     namespace = "edu.bistu.cs4029.ibistu"
     compileSdk {
-        version = release(37)
+        version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {

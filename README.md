@@ -33,6 +33,7 @@
 | 本地存储 | Room (SQLite) |
 | 并发 | Kotlin Coroutines |
 | 最低 SDK | Android 12（API 31） |
+| 编译 SDK | Android 17（API 37.1） |
 | 目标 SDK | Android 17（API 37） |
 
 > `:bistulogin` 模块已拆分为纯 Kotlin/JVM 库，可在任意 JVM 项目（服务器、CLI、桌面）中独立使用。

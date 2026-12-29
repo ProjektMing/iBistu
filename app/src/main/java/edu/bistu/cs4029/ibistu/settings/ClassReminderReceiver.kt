@@ -87,7 +87,12 @@ class ClassReminderReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .setContentIntent(openAppPendingIntent)
             .build()
-        manager.notify(notificationId, notification)
+        try {
+            manager.notify(notificationId, notification)
+        } catch (_: SecurityException) {
+            // 通知权限可能在检查后、发布前被撤销。
+            return
+        }
     }
 
     companion object {
