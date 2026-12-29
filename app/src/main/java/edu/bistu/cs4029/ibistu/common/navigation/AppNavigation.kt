@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,11 +52,29 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "AppNavigation"
 
+/** 界面重建时仅恢复浏览位置。凭据和课表仍由原有会话恢复流程加载。 */
+@Composable
+internal fun rememberAppState(): AppState {
+    val context = LocalContext.current.applicationContext
+    val saver = remember(context) {
+        listSaver<AppState, Any>(
+            save = { listOf(it.termCode, it.currentWeek, it.showExamPage) },
+            restore = { saved ->
+                AppState(context).apply {
+                    termCode = saved[0] as String
+                    currentWeek = saved[1] as Int
+                    showExamPage = saved[2] as Boolean
+                }
+            }
+        )
+    }
+    return rememberSaveable(saver = saver) { AppState(context) }
+}
+
 /** 应用根节点：闪屏淡出时内容同步淡入（交叉淡化）。闪屏期间后台恢复会话。 */
 @Composable
 fun IBistuRoot() {
-    val context = LocalContext.current
-    val state = remember { AppState(context) }
+    val state = rememberAppState()
     LaunchedEffect(state) { restoreSession(state) }
 
     MaterialTheme(colorScheme = if (state.inkMode) InkColorScheme else MaterialTheme.colorScheme) {

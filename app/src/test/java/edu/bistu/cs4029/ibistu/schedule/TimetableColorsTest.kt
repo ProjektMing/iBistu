@@ -15,7 +15,7 @@ class TimetableColorsTest {
     fun courseTextContrastsWithEveryBackground() {
         for (scheme in listOf(lightColorScheme(), darkColorScheme(), InkColorScheme)) {
             for (hash in -10..10) {
-                val (background, foreground) = scheme.courseColors(hash)
+                val (background, foreground) = scheme.courseColors(hash, inkMode = scheme === InkColorScheme)
                 val a = background.luminance()
                 val b = foreground.luminance()
                 assertTrue((maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f) >= 4.5f)

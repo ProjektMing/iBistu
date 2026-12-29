@@ -104,6 +104,7 @@ class AppState(context: Context) {
     private var emptyClassroomQueryGeneration = 0L
 
     fun applySchedule(schedule: ScheduleData) {
+        val sameTerm = termCode.isNotBlank() && termCode == schedule.termCode
         termCode = schedule.termCode
         termName = schedule.termName
         courses = schedule.courses
@@ -121,7 +122,7 @@ class AppState(context: Context) {
             termWeeks.keys.minOrNull() ?: 1
         )
         weekRange = minWeek..(maxWeek + 1)
-        currentWeek = weekRange.first
+        currentWeek = if (sameTerm) currentWeek.coerceIn(weekRange) else weekRange.first
 
         // 首次加载或用户未手动选择时，自动选中当前学期
         if (selectedTermName.isBlank()) {

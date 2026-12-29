@@ -5,14 +5,17 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import edu.bistu.cs4029.ibistu.common.navigation.GreetingHost
+import edu.bistu.cs4029.ibistu.common.navigation.rememberAppState
 import edu.bistu.cs4029.ibistu.common.state.AppState
 import edu.bistu.cs4029.ibistu.login.LoginResult
 import edu.bistu.cs4029.ibistu.profile.ProfilePage
@@ -22,6 +25,7 @@ import edu.bistu.cs4029.ibistu.schedule.ExamPage
 import edu.bistu.cs4029.ibistu.schedule.HomePage
 import edu.bistu.cs4029.ibistu.schedule.TermOption
 import edu.bistu.cs4029.ibistu.schedule.TermWeek
+import edu.bistu.cs4029.ibistu.schedule.WeeklyTimeTable
 import edu.bistu.cs4029.ibistu.settings.SettingsPage
 import edu.bistu.cs4029.ibistu.testing.ComposeTestActivity
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +65,39 @@ class ComposeUiInstrumentedTest {
         composeTestRule.onNodeWithText("已进入主页").assertIsDisplayed()
         restoration.emulateSavedInstanceStateRestore()
         composeTestRule.onNodeWithText("已进入主页").assertIsDisplayed()
+    }
+
+    @Test
+    fun recreation_keepsSchedulePositionWithoutSavingPassword() {
+        val restoration = StateRestorationTester(composeTestRule)
+        restoration.setContent { state = rememberAppState() }
+        composeTestRule.runOnIdle {
+            state.termCode = "2026-1"
+            state.currentWeek = 9
+            state.showExamPage = true
+            state.password = "test-only"
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        composeTestRule.runOnIdle {
+            org.junit.Assert.assertEquals("2026-1", state.termCode)
+            org.junit.Assert.assertEquals(9, state.currentWeek)
+            org.junit.Assert.assertTrue(state.showExamPage)
+            org.junit.Assert.assertEquals("", state.password)
+        }
+    }
+
+    @Test
+    fun longPressOnCourse_queriesClassroomsWithoutOpeningDetails() {
+        val course = Course("英语", "EN", "2", "老师", "101", "沙河", "1周", 2, 1, 2, "08:00", "09:35")
+        var query: Pair<Int, Int>? = null
+        composeTestRule.setContent {
+            WeeklyTimeTable(courses = listOf(course), currentWeek = 1, inkMode = true) { day, section ->
+                query = day to section
+            }
+        }
+        composeTestRule.onNodeWithTag("cell-2-2").performTouchInput { longClick() }
+        composeTestRule.onNodeWithText("课程全览").assertDoesNotExist()
+        composeTestRule.runOnIdle { org.junit.Assert.assertEquals(2 to 2, query) }
     }
 
     @Test

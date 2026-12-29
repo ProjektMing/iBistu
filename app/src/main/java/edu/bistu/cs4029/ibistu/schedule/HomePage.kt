@@ -296,7 +296,7 @@ private fun WeekNavigator(modifier: Modifier = Modifier, state: AppState) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun WeeklyTimeTable(
+internal fun WeeklyTimeTable(
     courses: List<Course>,
     currentWeek: Int,
     inkMode: Boolean,
@@ -466,7 +466,7 @@ private fun SectionLabel(section: Int, width: androidx.compose.ui.unit.Dp) {
 
 @Composable
 private fun TimeTableCell(modifier: Modifier = Modifier, course: Course, inkMode: Boolean) {
-    val (background, foreground) = MaterialTheme.colorScheme.courseColors(course.name.hashCode())
+    val (background, foreground) = MaterialTheme.colorScheme.courseColors(course.name.hashCode(), inkMode)
     Card(
         modifier = modifier.fillMaxSize(),
         shape = RoundedCornerShape(4.dp),
@@ -506,10 +506,13 @@ private fun TimeTableCell(modifier: Modifier = Modifier, course: Course, inkMode
 }
 
 /** 使用同一组 Material 主题容器色和文本色，动态配色和暗色主题均可跟随切换。 */
-internal fun ColorScheme.courseColors(hash: Int): Pair<Color, Color> = when ((hash and Int.MAX_VALUE) % 3) {
-    0 -> primaryContainer to onPrimaryContainer
-    1 -> secondaryContainer to onSecondaryContainer
-    else -> tertiaryContainer to onTertiaryContainer
+internal fun ColorScheme.courseColors(hash: Int, inkMode: Boolean): Pair<Color, Color> {
+    if (inkMode) return surface to onSurface
+    return when ((hash and Int.MAX_VALUE) % 3) {
+        0 -> primaryContainer to onPrimaryContainer
+        1 -> secondaryContainer to onSecondaryContainer
+        else -> tertiaryContainer to onTertiaryContainer
+    }
 }
 
 private fun Course.covers(day: Int, section: Int) =

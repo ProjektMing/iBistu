@@ -1,17 +1,18 @@
 package edu.bistu.cs4029.ibistu.login
 
-import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import okhttp3.Cookie
-import okhttp3.Interceptor
 import okhttp3.OkHttpClient
-import org.junit.After
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
 import java.net.URLEncoder
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -19,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * flowKey 获取/恢复流程的回归测试。
  *
- * 通过本地 HTTP 服务器模拟 BISTU SSO，覆盖：
+ * 通过 OkHttp 拦截器模拟 BISTU SSO，覆盖：
  *  - priming 正常下发 `COOKIE_INFO` → flowKey 被带入 info-query / 登录请求；
  *  - priming 首次未下发 → 自动带缓存破坏参数重试一次；
  *  - priming 始终未下发 → 抛出明确的 [AuthException]，而不是把空 flowKey 发给服务端；
@@ -34,18 +35,7 @@ class FlowKeyRecoveryTest {
     @Before
     fun setUp() {
         server = MockSsoServer()
-        server.start()
-        val client = rewritingClient(server.port)
-        login = BistuLogin(
-            injectedRedirectClient = client,
-            injectedClient = client,
-            ssoBase = server.baseUrl
-        )
-    }
-
-    @After
-    fun tearDown() {
-        server.stop()
+        login = server.newLogin()
     }
 
     @Test
@@ -171,13 +161,7 @@ class FlowKeyRecoveryTest {
                     .build()
             )
         )
-        val client = rewritingClient(server.port)
-        val tgcLogin = BistuLogin(
-            cookieStorage = storage,
-            injectedRedirectClient = client,
-            injectedClient = client,
-            ssoBase = server.baseUrl
-        )
+        val tgcLogin = server.newLogin(storage)
         tgcLogin.restoreCookies()
 
         val result = tgcLogin.fullLogin("2023011211", "secret")
@@ -190,30 +174,6 @@ class FlowKeyRecoveryTest {
     }
 
     // ── 辅助 ─────────────────────────────────────────────────
-
-    /** 把所有非本地请求重写到本地模拟服务器（模拟 redirect 到真实业务系统）。 */
-    private fun rewritingClient(port: Int): OkHttpClient =
-        OkHttpClient.Builder()
-            .addInterceptor(object : Interceptor {
-                override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
-                    val request = chain.request()
-                    val url = request.url
-                    if (url.host == "127.0.0.1") {
-                        return chain.proceed(request)
-                    }
-                    val rewritten = request.newBuilder()
-                        .url(
-                            url.newBuilder()
-                                .scheme("http")
-                                .host("127.0.0.1")
-                                .port(port)
-                                .build()
-                        )
-                        .build()
-                    return chain.proceed(rewritten)
-                }
-            })
-            .build()
 
     /** 内存版 [CookieStorage]。 */
     private class InMemoryCookieStorage(
@@ -256,9 +216,23 @@ private class MockSsoServer {
         }
     }
 
-    private val httpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-    val port: Int get() = httpServer.address.port
-    val baseUrl: String get() = "http://127.0.0.1:$port"
+    /** 在进入网络栈前响应，显式将模拟响应的 Cookie 交还给真实 CookieJar。 */
+    fun newLogin(storage: CookieStorage? = null): BistuLogin {
+        lateinit var login: BistuLogin
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val response = respond(request)
+            login.client.cookieJar.saveFromResponse(request.url, Cookie.parseAll(request.url, response.headers))
+            response
+        }.build()
+        login = BistuLogin(
+            cookieStorage = storage,
+            injectedClient = client,
+            injectedRedirectClient = client,
+            ssoBase = "https://127.0.0.1"
+        )
+        return login
+    }
 
     val primingCount = AtomicInteger()
     val loginCount = AtomicInteger()
@@ -271,62 +245,58 @@ private class MockSsoServer {
     var primingCookie: (Int) -> String? = { null }
     var loginResponses: List<String> = listOf(LOGIN_SUCCESS)
 
-    fun start() = httpServer.start()
-
-    fun stop() = httpServer.stop(0)
-
     private val publicKeyJson =
         """{"code":200,"msg":"操作成功","data":{"encrypt":{"algorithm":"sm2","publicKey":"$PUBLIC_KEY"}}}"""
 
-    init {
-        httpServer.createContext("/") { exchange ->
-            val path = exchange.requestURI.path
-            val query = exchange.requestURI.query ?: ""
-            val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
+    private fun respond(request: Request): Response {
+        val path = request.url.encodedPath
+        val query = request.url.query.orEmpty()
+        val body = Buffer().apply { request.body?.writeTo(this) }.readUtf8()
 
-            var status = 200
-            var payload: String
-            val headers = mutableMapOf<String, String>()
+        var status = 200
+        var payload: String
+        val headers = mutableMapOf<String, String>()
 
-            when {
-                path == "/login" && query.contains("jwxt.bistu.edu.cn") -> {
-                    status = 302
-                    headers["Location"] = "${JWXT_ENDPOINT.casLoginUrl}?ticket=ST-test"
-                    payload = ""
-                }
-
-                path == "/login" -> {
-                    val attempt = primingCount.incrementAndGet()
-                    primingRequests += (path + "?" + query) to query
-                    payload = "<html>login</html>"
-                    primingCookie(attempt)?.let { headers["Set-Cookie"] = it }
-                }
-
-                path == "/api/reset/rules" -> {
-                    resetRulesCount.incrementAndGet()
-                    payload = publicKeyJson
-                }
-
-                path == "/info-query" -> {
-                    infoQueryBodies += body
-                    payload = INFO_QUERY_SUCCESS
-                }
-
-                path == "/username-password/login" -> {
-                    val attempt = loginCount.incrementAndGet()
-                    loginBodies += body
-                    payload = loginResponses.getOrElse(attempt - 1) { LOGIN_SUCCESS }
-                }
-
-                else -> payload = "<html>ok</html>"
+        when {
+            path == "/login" && query.contains("jwxt.bistu.edu.cn") -> {
+                status = 302
+                headers["Location"] = "${JWXT_ENDPOINT.casLoginUrl}?ticket=ST-test"
+                payload = ""
             }
 
-            val bytes = payload.toByteArray(Charsets.UTF_8)
-            exchange.responseHeaders.add("Content-Type", "application/json; charset=utf-8")
-            headers.forEach { (name, value) -> exchange.responseHeaders.add(name, value) }
-            exchange.sendResponseHeaders(status, bytes.size.toLong())
-            exchange.responseBody.use { it.write(bytes) }
+            path == "/login" -> {
+                val attempt = primingCount.incrementAndGet()
+                primingRequests += (path + "?" + query) to query
+                payload = "<html>login</html>"
+                primingCookie(attempt)?.let { headers["Set-Cookie"] = it }
+            }
+
+            path == "/api/reset/rules" -> {
+                resetRulesCount.incrementAndGet()
+                payload = publicKeyJson
+            }
+
+            path == "/info-query" -> {
+                infoQueryBodies += body
+                payload = INFO_QUERY_SUCCESS
+            }
+
+            path == "/username-password/login" -> {
+                val attempt = loginCount.incrementAndGet()
+                loginBodies += body
+                payload = loginResponses.getOrElse(attempt - 1) { LOGIN_SUCCESS }
+            }
+
+            else -> payload = "<html>ok</html>"
         }
+
+        val response = Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(status)
+            .message("Mock SSO")
+            .body(payload.toResponseBody())
+        headers.forEach { (name, value) -> response.header(name, value) }
+        return response.build()
     }
 }
-

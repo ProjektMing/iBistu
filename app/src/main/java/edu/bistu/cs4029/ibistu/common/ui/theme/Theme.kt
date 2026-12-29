@@ -28,7 +28,7 @@ internal val InkColorScheme = lightColorScheme(
     secondary = Color.Black, onSecondary = Color.White,
     tertiary = Color.Black, onTertiary = Color.White,
     primaryContainer = Color.White, onPrimaryContainer = Color.Black,
-    secondaryContainer = Color.White, onSecondaryContainer = Color.Black,
+    secondaryContainer = Color.Black, onSecondaryContainer = Color.White,
     tertiaryContainer = Color.White, onTertiaryContainer = Color.Black,
     background = Color.White, onBackground = Color.Black,
     surface = Color.White, onSurface = Color.Black,
