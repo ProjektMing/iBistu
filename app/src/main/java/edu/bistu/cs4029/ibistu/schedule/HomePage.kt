@@ -149,7 +149,6 @@ private fun ScheduleContent(state: AppState, wide: Boolean) {
         Spacer(Modifier.height(4.dp))
         if (!wide) WeekNavigator(Modifier.fillMaxWidth(), state)
         state.termWeeks[state.currentWeek]?.let { week ->
-            // FIXME: 切周/切学期后教学周日期可能因缓存/时区偏移不正确
             if (week.startDate.isNotBlank() || week.endDate.isNotBlank()) {
                 Text(
                     text = formatDateRange(week.startDate, week.endDate),
@@ -259,11 +258,8 @@ private fun SemesterSelector(
 
 private fun formatDateRange(start: String, end: String): String {
     fun format(value: String): String {
-        val parts = value.substringBefore(' ').split('-')
-        if (parts.size < 3) return value
-        val month = parts[1].trimStart('0').ifBlank { "0" }
-        val day = parts[2].trimStart('0').ifBlank { "0" }
-        return "${month}月${day}日"
+        val date = ScheduleUtils.parseTermDate(value) ?: return value
+        return "${date.monthValue}月${date.dayOfMonth}日"
     }
 
     return listOf(start, end)

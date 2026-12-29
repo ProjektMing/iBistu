@@ -44,12 +44,13 @@ fun TodayCampusPage(
         }
     }
 
-    val model = remember(state.courses, state.exams, state.currentWeek, now) {
+    val model = remember(state.courses, state.exams, state.currentWeek, state.termWeeks, now) {
         buildTodayCampusUiModel(
             courses = state.courses,
             exams = state.exams,
             currentWeek = state.currentWeek,
-            now = now
+            now = now,
+            termWeeks = state.termWeeks
         )
     }
 

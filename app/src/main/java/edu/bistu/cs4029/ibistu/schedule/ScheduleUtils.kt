@@ -1,7 +1,29 @@
 package edu.bistu.cs4029.ibistu.schedule
 
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
+import java.util.Locale
+
 /** 课表周次解析与课程筛选工具。 */
 object ScheduleUtils {
+
+    private val calendarDate = DateTimeFormatter.ofPattern("uuuu-M-d", Locale.ROOT)
+        .withResolverStyle(ResolverStyle.STRICT)
+
+    /** 兼容教务校历中不补零、带时间或使用斜杠的日期。 */
+    fun parseTermDate(value: String): LocalDate? {
+        val date = value.trim().takeWhile { !it.isWhitespace() && it != 'T' }.replace('/', '-')
+        return runCatching { LocalDate.parse(date, calendarDate) }.getOrNull()
+    }
+
+    /** 只匹配校历明确覆盖的日期，假期和学期外日期返回 null。 */
+    fun weekNumberOn(weeks: Map<Int, TermWeek>, date: LocalDate): Int? =
+        weeks.values.firstOrNull { week ->
+            val start = parseTermDate(week.startDate) ?: return@firstOrNull false
+            val end = parseTermDate(week.endDate) ?: return@firstOrNull false
+            date in start..end
+        }?.weekNumber
 
     // 匹配 "(单)"、"(单周)"、"(双)"、"(双周)" 等修饰
     private val ODD_EVEN_REGEX = Regex("""[（(]\s*(单周?|双周?)\s*[）)]""")
