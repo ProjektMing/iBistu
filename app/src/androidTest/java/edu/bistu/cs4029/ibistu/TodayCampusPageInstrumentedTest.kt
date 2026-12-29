@@ -23,8 +23,8 @@ class TodayCampusPageInstrumentedTest {
     val composeTestRule = createAndroidComposeRule<ComposeTestActivity>()
 
     @Test
-    fun todayCampusContent_showsSummaryAndOpensFood() {
-        var foodOpened = false
+    fun todayCampusContent_showsSummaryAndOpensSchedule() {
+        var scheduleOpened = false
         val highlightedCourse = course("大学物理", "10:00", "11:35", "WLA-106")
         val model = TodayCampusUiModel(
             greeting = "早上好",
@@ -53,9 +53,8 @@ class TodayCampusPageInstrumentedTest {
         composeTestRule.setContent {
             TodayCampusContent(
                 model = model,
-                onOpenSchedule = {},
-                onOpenExams = {},
-                onOpenFood = { foodOpened = true }
+                onOpenSchedule = { scheduleOpened = true },
+                onOpenExams = {}
             )
         }
 
@@ -64,10 +63,10 @@ class TodayCampusPageInstrumentedTest {
         composeTestRule.onNodeWithText("20 分钟后开始").assertIsDisplayed()
         composeTestRule.onNodeWithTag("today-highlight-card").assertIsDisplayed()
         composeTestRule.onNodeWithText("线性代数").assertIsDisplayed()
-        composeTestRule.onNodeWithText("完整课表").assertIsDisplayed()
-        composeTestRule.onNodeWithText("今天吃啥").performClick()
+        composeTestRule.onNodeWithText("完整课表").performClick()
+        composeTestRule.onNodeWithText("今天吃啥").assertDoesNotExist()
 
-        assertTrue(foodOpened)
+        assertTrue(scheduleOpened)
 
         val highlightedCourseTag =
             "today-course-${highlightedCourse.code}-${highlightedCourse.beginTime}"

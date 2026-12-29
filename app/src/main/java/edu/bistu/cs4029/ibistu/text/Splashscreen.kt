@@ -26,7 +26,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import edu.bistu.cs4029.ibistu.common.ui.theme.IBistuTheme
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -43,7 +42,7 @@ private const val FADE_OUT_DURATION = 400
  * 深色模式下自动反色。
  */
 @Composable
-fun SplashScreen(onTimeout: () -> Unit, onFadeStart: () -> Unit = {}) {
+fun SplashScreen(onTimeout: () -> Unit, onFadeStart: () -> Unit = {}, inkMode: Boolean = false) {
     val context = LocalContext.current
     var displayText: String by remember { mutableStateOf("") }
     var displayAuthor: String by remember { mutableStateOf("") }
@@ -62,10 +61,12 @@ fun SplashScreen(onTimeout: () -> Unit, onFadeStart: () -> Unit = {}) {
             displayAuthor = author
         }
         delay(1800.milliseconds)
-        fadingOut = true
-        onFadeStart()               // 通知父层：开始交叉淡化
-        delay(400.milliseconds)     // 等待淡出动画完成
-        onTimeout()                 // 移除闪屏
+        if (!inkMode) {
+            fadingOut = true
+            onFadeStart()
+            delay(FADE_OUT_DURATION.milliseconds)
+        }
+        onTimeout()
     }
 
     Box(
@@ -97,7 +98,7 @@ fun SplashScreen(onTimeout: () -> Unit, onFadeStart: () -> Unit = {}) {
                     Text(
                         text = displayAuthor,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.45f),
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = if (inkMode) 1f else 0.65f),
                         textAlign = TextAlign.Start
                     )
                 }

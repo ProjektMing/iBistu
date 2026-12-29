@@ -81,7 +81,8 @@ class AppState(context: Context) {
     var classReminderEnabled by mutableStateOf(prefs.isClassReminderEnabled)
     var classReminderLeadMinutes by mutableIntStateOf(prefs.classReminderLeadMinutes)
     var showSplashGreeting by mutableStateOf(prefs.showSplashGreeting)
-    var showCrazyThursdayReminder by mutableStateOf(prefs.showCrazyThursdayReminder)
+    var inkMode by mutableStateOf(prefs.inkMode)
+        private set
 
     var exams by mutableStateOf<List<Exam>>(emptyList())
     var showExamPage by mutableStateOf(false)
@@ -216,10 +217,12 @@ class AppState(context: Context) {
         prefs.showSplashGreeting = enabled
     }
 
-    fun toggleCrazyThursdayReminder(enabled: Boolean) {
-        showCrazyThursdayReminder = enabled
-        prefs.showCrazyThursdayReminder = enabled
+    /** 即时切换墨水屏模式并保存选择。 */
+    fun toggleInkMode(enabled: Boolean) {
+        inkMode = enabled
+        prefs.inkMode = enabled
     }
+
     /** 设置自动静音开关并同步调度闹钟。 */
     fun toggleAutoMute(enabled: Boolean) {
         autoMuteEnabled = enabled

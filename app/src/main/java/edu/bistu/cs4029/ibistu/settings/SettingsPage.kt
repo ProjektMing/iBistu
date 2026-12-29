@@ -116,19 +116,19 @@ fun SettingsPage(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "疯狂星期四提醒",
+                    "墨水屏模式",
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
-                    "每周四在“吃啥”页面提醒今天可以疯狂星期四",
+                    "使用黑白高对比度配色，减少启动动画",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(Modifier.width(12.dp))
             Switch(
-                checked = state.showCrazyThursdayReminder,
-                onCheckedChange = state::toggleCrazyThursdayReminder
+                checked = state.inkMode,
+                onCheckedChange = state::toggleInkMode
             )
         }
 

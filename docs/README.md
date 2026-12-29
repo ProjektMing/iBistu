@@ -51,10 +51,6 @@ edu.bistu.cs4029.ibistu/
 │   └── ScheduleWidgetProvider.kt ← 今日课表 AppWidget
 ├── profile/                     ← 登录 / 账户页
 │   └── ProfilePage.kt
-├── navigate/                    ← 导航页
-│   └── NavigationPage.kt
-├── food/                        ← "今天吃什么"
-│   └── EatWhatPage.kt
 ├── text/                        ← SplashScreen 语录
 │   ├── Splashscreen.kt
 │   ├── SplashConfig.kt
