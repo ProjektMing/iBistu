@@ -38,7 +38,7 @@ publishing {
             from(components["java"])
             groupId = "edu.bistu"
             artifactId = "bistulogin"
-            version = "1.0.0"
+            version = "1.0.1"
 
             pom {
                 name = "bistulogin"

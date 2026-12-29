@@ -25,7 +25,11 @@ permissions:
 
 jobs:
   instrumented-test:
-    name: Instrumented tests (API 36)
+    name: Instrumented tests (API ${{ matrix.api }})
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 36]
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -46,16 +50,20 @@ jobs:
         with:
           cache-read-only: true
 
+      - name: Run unit tests
+        if: matrix.api == 36
+        run: ./gradlew test
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run instrumented tests on Android 16
+      - name: Run instrumented tests
         uses: reactivecircus/android-emulator-runner@v2.37.0
         with:
-          api-level: "36"
+          api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
           disable-animations: true
@@ -75,7 +83,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: android-test-reports-api-36
+          name: android-test-reports-api-${{ matrix.api }}
           path: |
             app/build/reports/androidTests/connected/
             app/build/outputs/androidTest-results/connected/

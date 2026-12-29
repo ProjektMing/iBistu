@@ -8,12 +8,24 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /**
  * 空教室数据模型的 JVM 单元测试（无需 Android 设备）。
  */
 class EmptyClassroomUnitTest {
+
+    @Test
+    fun classroomQuery_rejectsInvalidCopiesBeforeNetworkAccess() {
+        val query = EmptyClassroomQuery("10", "", "2026-07-01", "2026-07-02", 2, 24)
+        assertThrows(IllegalArgumentException::class.java) { query.copy(campusCode = " ") }
+        assertThrows(IllegalArgumentException::class.java) { query.copy(startSection = 0) }
+        assertThrows(IllegalArgumentException::class.java) { query.copy(endSection = 1) }
+        assertThrows(IllegalArgumentException::class.java) { query.copy(endSection = 25) }
+        assertThrows(IllegalArgumentException::class.java) { query.copy(minSeats = 0) }
+        assertThrows(IllegalArgumentException::class.java) { query.copy(endDate = "2026-06-30") }
+    }
 
     // ── EmptyClassroom ────────────────────────────────────────
 

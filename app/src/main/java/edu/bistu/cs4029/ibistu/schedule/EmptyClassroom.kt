@@ -1,5 +1,7 @@
 package edu.bistu.cs4029.ibistu.schedule
 
+import java.time.LocalDate
+
 /** 空教室查询结果中的单条教室记录，对应 cxkxjs.do 响应 rows 中的一项。 */
 data class EmptyClassroom(
     val name: String,            // JASMC — 教室名称，如 "WLA-106"
@@ -31,7 +33,14 @@ data class EmptyClassroomQuery(
     val minSeats: Int = 1,       // SKZWS 最小值
     val buildingCode: String? = null,  // JXLDM（可选）
     val roomName: String? = null       // JASMC（可选，来源于长按课程所在教室）
-)
+) {
+    init {
+        require(campusCode.isNotBlank()) { "校区代码不能为空" }
+        require(startSection in 1..24 && endSection in startSection..24) { "节次范围无效" }
+        require(minSeats >= 1) { "最少座位数必须为正数" }
+        require(LocalDate.parse(startDate) <= LocalDate.parse(endDate)) { "开始日期不能晚于结束日期" }
+    }
+}
 
 /** 校区名称 → 代码映射（已知校区）。 */
 object CampusCodes {

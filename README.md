@@ -32,7 +32,7 @@
 | 加密 | Tencent KonaSM Suite（SM2） |
 | 本地存储 | Room (SQLite) |
 | 并发 | Kotlin Coroutines |
-| 最低 SDK | Android 14（API 34） |
+| 最低 SDK | Android 12（API 31） |
 | 目标 SDK | Android 17（API 37） |
 
 > `:bistulogin` 模块已拆分为纯 Kotlin/JVM 库，可在任意 JVM 项目（服务器、CLI、桌面）中独立使用。
@@ -170,7 +170,7 @@ export BISTU_PASSWORD=你的密码
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("edu.bistu:bistulogin:1.0.0")
+    implementation("edu.bistu:bistulogin:1.0.1")
 }
 ```
 

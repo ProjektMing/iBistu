@@ -178,6 +178,31 @@ class EmptyClassroomRepositoryInstrumentedTest {
         assertEquals(80, room3.classSeats)
     }
 
+    @Test
+    fun classroomFilters_includeSeatCountAndResolveCampusName() = runTest {
+        server.enqueueJson(JSJY_INDEX)
+        server.enqueueJson("""{"code":"0","datas":{"cxkxjs":{"rows":[]}}}""")
+        val query = EmptyClassroomQuery("20", "", "2026-07-06", "2026-07-06", 1, 2, minSeats = 36)
+        fetchEmptyClassrooms(createLogin(), query)
+        server.mockWebServer.takeRequest()
+        val form = server.mockWebServer.takeRequest().body!!.utf8()
+        val encoded = form.split('&').single { it.startsWith("querySetting=") }.substringAfter('=')
+        val filters = org.json.JSONArray(java.net.URLDecoder.decode(encoded, "UTF-8"))
+        val byName = (0 until filters.length()).map { filters.getJSONObject(it) }.associateBy { it.getString("name") }
+        assertEquals("小营校区", byName.getValue("XXXQDM").getString("value_display"))
+        assertEquals("moreEqual", byName.getValue("SKZWS").getString("builder"))
+        assertEquals(36, byName.getValue("SKZWS").get("value"))
+    }
+
+    @Test
+    fun missingClassroomPage_doesNotLookLikeAnEmptyResult() = runTest {
+        server.enqueueJson(JSJY_INDEX)
+        server.enqueueJson("""{"code":"0","datas":{}}""")
+        val query = EmptyClassroomQuery("10", "", "2026-07-06", "2026-07-06", 1, 2)
+        val failure = runCatching { fetchEmptyClassrooms(createLogin(), query) }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+    }
+
     // ── 空响应 ────────────────────────────────────────────────
 
     @Test

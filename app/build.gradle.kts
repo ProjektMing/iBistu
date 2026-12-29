@@ -13,11 +13,10 @@ android {
 
     defaultConfig {
         applicationId = "edu.bistu.cs4029.ibistu"
-        minSdk = 34
+        minSdk = 31
         targetSdk = 37
-        // Encode 2.0.0 above older release and development builds; increase for every release.
-        versionCode = 3
-        versionName = "2.0.0"
+        versionCode = 4
+        versionName = "2.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
