@@ -5,7 +5,7 @@ import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.os.Build
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -33,7 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 import edu.bistu.cs4029.ibistu.R
 import edu.bistu.cs4029.ibistu.common.state.AppState
 
@@ -50,19 +50,14 @@ fun SettingsPage(
     var hasExactAlarmPermission by remember(context) {
         mutableStateOf(alarm?.canScheduleExactAlarms() ?: false)
     }
-    var hasNotificationPermission by remember(context) {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        )
-    }
+    val notifications = remember(context) { NotificationManagerCompat.from(context) }
+    var hasNotificationPermission by remember(context) { mutableStateOf(notifications.areNotificationsEnabled()) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasNotificationPermission = granted
-    }
+    ) { hasNotificationPermission = notifications.areNotificationsEnabled() }
+    val notificationSettingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { hasNotificationPermission = notifications.areNotificationsEnabled() }
     val exactAlarmPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
@@ -116,19 +111,19 @@ fun SettingsPage(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "疯狂星期四提醒",
+                    "墨水屏模式",
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
-                    "每周四在“吃啥”页面提醒今天可以疯狂星期四",
+                    "使用黑白高对比度配色，减少启动动画",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(Modifier.width(12.dp))
             Switch(
-                checked = state.showCrazyThursdayReminder,
-                onCheckedChange = state::toggleCrazyThursdayReminder
+                checked = state.inkMode,
+                onCheckedChange = state::toggleInkMode
             )
         }
 
@@ -198,7 +193,14 @@ fun SettingsPage(
             Spacer(Modifier.height(12.dp))
             Button(
                 onClick = {
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        notificationSettingsLauncher.launch(
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        )
+                    }
                 }
             ) {
                 Text(stringResource(R.string.class_reminder_grant_permission))

@@ -2,6 +2,7 @@ package edu.bistu.cs4029.ibistu.schedule
 
 import android.util.Log
 import edu.bistu.cs4029.ibistu.login.BistuLogin
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -25,93 +26,13 @@ suspend fun fetchEmptyClassrooms(
             "https://jwxt.bistu.edu.cn/jwapp/sys/jsjy/*default/index.do" +
                 "?THEME=indigo&EMAP_LANG=zh&forceApp=jsjy"
         )
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         Log.w(TAG, "jsjy 模块首页访问失败（session 可能已过期）: ${e.message}")
     }
 
-    // 2. 构建 querySetting JSON（顺序必须与浏览器一致：校区 → 节次 → 日期 → DZLYLX）
-    val filters = mutableListOf<JSONObject>()
-
-    // 校区
-    filters.add(JSONObject().apply {
-        put("name", "XXXQDM")
-        put("caption", "校区")
-        put("linkOpt", "AND")
-        put("builderList", "cbl_List")
-        put("builder", "equal")
-        put("value", query.campusCode)
-        put("value_display", query.campusName)
-    })
-
-    // 节次
-    filters.add(JSONObject().apply {
-        put("name", "KSJC")
-        put("caption", "开始节次")
-        put("linkOpt", "AND")
-        put("builderList", "cbl_List")
-        put("builder", "equal")
-        put("value", query.startSection.toString())
-        put("value_display", sectionDisplayName(query.startSection))
-    })
-    filters.add(JSONObject().apply {
-        put("name", "JSJC")
-        put("caption", "结束节次")
-        put("linkOpt", "AND")
-        put("builderList", "cbl_List")
-        put("builder", "equal")
-        put("value", query.endSection.toString())
-        put("value_display", sectionDisplayName(query.endSection))
-    })
-
-    // 日期
-    filters.add(JSONObject().apply {
-        put("name", "KSRQ")
-        put("caption", "开始日期")
-        put("linkOpt", "AND")
-        put("builderList", "cbl_String")
-        put("builder", "include")
-        put("value", query.startDate)
-    })
-    filters.add(JSONObject().apply {
-        put("name", "JSRQ")
-        put("caption", "结束日期")
-        put("linkOpt", "AND")
-        put("builderList", "cbl_String")
-        put("builder", "include")
-        put("value", query.endDate)
-    })
-
-    // 教学楼（可选）
-    if (query.buildingCode != null) {
-        filters.add(JSONObject().apply {
-            put("name", "JXLDM")
-            put("caption", "教学楼")
-            put("linkOpt", "AND")
-            put("builderList", "cbl_List")
-            put("builder", "equal")
-            put("value", query.buildingCode)
-        })
-    }
-
-    // 教室名称模糊匹配（可选）
-    if (query.roomName != null) {
-        filters.add(JSONObject().apply {
-            put("name", "JASMC")
-            put("caption", "教室名称")
-            put("linkOpt", "AND")
-            put("builderList", "cbl_String")
-            put("builder", "include")
-            put("value", query.roomName)
-        })
-    }
-
-    // 固定隐藏参数
-    filters.add(JSONObject().apply {
-        put("name", "DZLYLX")
-        put("value", "JSJY")
-    })
-
-    val querySettingJson = JSONArray(filters).toString()
+    val querySettingJson = query.toQuerySetting().toString()
 
     val url = "https://jwxt.bistu.edu.cn/jwapp/sys/jsjy/modules/jsjysq/cxkxjs.do"
     Log.d(TAG, "querySetting: $querySettingJson")
@@ -141,8 +62,8 @@ suspend fun fetchEmptyClassrooms(
         }
 
         val data = root.optJSONObject("datas")?.optJSONObject("cxkxjs")
-        val rows = data?.optJSONArray("rows") ?: JSONArray()
-        val totalSize = data?.optInt("totalSize", 0) ?: 0
+        val rows = checkNotNull(data?.optJSONArray("rows")) { "教务系统返回的空教室列表格式异常" }
+        val totalSize = data.optInt("totalSize", 0)
         Log.d(TAG, "响应: page=$currentPage totalSize=$totalSize rows=${rows.length()}")
 
         for (i in 0 until rows.length()) {
@@ -169,8 +90,38 @@ suspend fun fetchEmptyClassrooms(
             )
         }
         currentPage++
-        hasMore = rows.length() > 0 && (currentPage - 1) * pageSize < totalSize
+        hasMore = rows.length() > 0 && (currentPage - 1L) * pageSize < totalSize
     } while (hasMore)
 
     classrooms
+}
+
+/** 保持教务系统筛选顺序，座位数是数字，其余筛选值是字符串。 */
+private fun EmptyClassroomQuery.toQuerySetting(): JSONArray {
+    val filters = JSONArray()
+    fun condition(
+        name: String, caption: String, value: Any, display: String? = null,
+        type: String = "cbl_List", operator: String = "equal"
+    ) {
+        filters.put(JSONObject().apply {
+            put("name", name)
+            put("caption", caption)
+            put("linkOpt", "AND")
+            put("builderList", type)
+            put("builder", operator)
+            put("value", value)
+            if (display != null) put("value_display", display)
+        })
+    }
+
+    val campus = campusName.trim().takeIf { it.isNotEmpty() } ?: CampusCodes.nameOf(campusCode)
+    condition("XXXQDM", "校区", campusCode, campus)
+    condition("KSJC", "开始节次", startSection.toString(), sectionDisplayName(startSection))
+    condition("JSJC", "结束节次", endSection.toString(), sectionDisplayName(endSection))
+    condition("KSRQ", "开始日期", startDate, type = "cbl_String", operator = "include")
+    condition("JSRQ", "结束日期", endDate, type = "cbl_String", operator = "include")
+    condition("SKZWS", "上课座位数", minSeats, type = "cbl_Other", operator = "moreEqual")
+    if (!buildingCode.isNullOrBlank()) condition("JXLDM", "教学楼", buildingCode)
+    if (!roomName.isNullOrBlank()) condition("JASMC", "教室名称", roomName, type = "cbl_String", operator = "include")
+    return filters.put(JSONObject().put("name", "DZLYLX").put("value", "JSJY"))
 }

@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -27,25 +28,46 @@ import java.util.Base64
  * BISTU SSO 登录管理（CAS 协议变体 + SM2 密码加密）
  *
  * 完整流程：
- *   1. GET  /api/reset/rules          → 获取 SM2 公钥 + 建立 session cookie
- *   2. POST /info-query               → 查询是否需要验证码 / MFA
- *   3. SM2 加密密码
- *   4. POST /username-password/login  → 登录，获取 TGC Cookie
- *   5. GET  /login?service=<target>   → 302 换取 ST ticket
- *   6. 携带 ticket 访问目标系统
+ *   1. GET  /login?service=<uc>       → 渲染登录页并下发 COOKIE_INFO（含 flowKey）
+ *   2. GET  /api/reset/rules          → 获取 SM2 公钥
+ *   3. POST /info-query               → 查询是否需要验证码 / MFA
+ *   4. SM2 加密密码
+ *   5. POST /username-password/login  → 登录，获取 TGC Cookie
+ *   6. GET  /login?service=<target>   → 302 换取 ST ticket
+ *   7. 携带 ticket 访问目标系统
+ *
+ * flowKey 缺失（SSO 未下发 COOKIE_INFO）时会自动重新 priming 一次；服务端返回
+ * flowKey 失效时也会重新获取并重试一次。若已持有有效 TGC，则跳过密码登录，
+ * 直接建立业务系统 session，避免在已登录状态下误报「Flowkey未找到」。
  *
  * @param injectedRedirectClient 会跟随重定向的 OkHttp 客户端（测试可注入指向 MockWebServer 的实例）
  * @param injectedClient         不跟随重定向的 OkHttp 客户端（测试可注入指向 MockWebServer 的实例）
+ * @param ssoBase                SSO 基地址（测试可注入本地地址）
  */
 class BistuLogin(
     private val cookieStorage: CookieStorage? = null,
     private val logger: LoginLogger = LoginLogger.NONE,
     injectedRedirectClient: OkHttpClient? = null,
-    injectedClient: OkHttpClient? = null
+    injectedClient: OkHttpClient? = null,
+    private val ssoBase: String = SSO_BASE
 ) {
+    /** 解析后的 SSO 地址，用于按 URL 精确匹配 cookie（避免取到其他域的同名 cookie） */
+    private val ssoUrl: HttpUrl = ssoBase.toHttpUrl()
+
 
     companion object {
         const val SSO_BASE = "https://sso.bistu.edu.cn"
+        private const val CODE_SUCCESS = 666666
+
+        /** flowKey 缺失/失效（实测 SSO 返回 180040；旧文档记录的 180046 一并兼容） */
+        private val FLOWKEY_MISSING_CODES = setOf(180040, 180046)
+
+        /** 初始化 flowKey 所用的业务 service（统一身份认证个人中心） */
+        private const val UC_LOGIN_SERVICE =
+            "https://uc.bistu.edu.cn/api/login?target=https://uc.bistu.edu.cn/user/login"
+
+        private const val COOKIE_INFO = "COOKIE_INFO"
+        private const val PRIMING_ATTEMPTS = 2
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
         init {
@@ -115,7 +137,7 @@ val client: OkHttpClient =
     /** 从持久化存储恢复 Cookie 到内存 */
     suspend fun restoreCookies() {
         val storage = cookieStorage ?: return
-        val cookies = storage.loadAll()
+        val cookies = storage.loadAll().filterNot { it.name == COOKIE_INFO }
         logger.debug("restoreCookies: loaded ${cookies.size} cookies from storage")
         cookies.forEach { cookie ->
             cookieStore.removeAll { it.name == cookie.name && it.domain == cookie.domain }
@@ -126,8 +148,7 @@ val client: OkHttpClient =
     /** 持久化当前所有 Cookie（排除一次性 token：COOKIE_INFO） */
     suspend fun persistCookies() {
         val storage = cookieStorage ?: return
-        val transientNames = setOf("COOKIE_INFO")
-        val toSave = cookieStore.filter { it.name !in transientNames }
+        val toSave = cookieStore.filterNot { it.name == COOKIE_INFO }
         logger.debug("persistCookies: saving ${toSave.size}/${cookieStore.size} cookies (filtered: COOKIE_INFO)")
         storage.saveAll(toSave)
     }
@@ -135,7 +156,7 @@ val client: OkHttpClient =
     /** 是否有已保存的 Cookie */
     suspend fun hasSavedCookies(): Boolean {
         val storage = cookieStorage ?: return false
-        return storage.loadAll().isNotEmpty()
+        return storage.loadAll().any { it.name != COOKIE_INFO }
     }
 
     /** 清空所有 Cookie（内存 + 持久化存储） */
@@ -294,90 +315,145 @@ val client: OkHttpClient =
         }
     }
 
-    // ── SSO API ──────────────────────────────────────────────
+    // ── flowKey / COOKIE_INFO ────────────────────────────────
 
-    /** 步骤 1: 访问 SSO 首页获取 COOKIE_INFO（含 flowKey）+ SM2 公钥 */
-    suspend fun getPublicKey(): String = withContext(Dispatchers.IO) {
-        val service = java.net.URLEncoder.encode(
-            "https://uc.bistu.edu.cn/api/login?target=https://uc.bistu.edu.cn/user/login",
-            "UTF-8"
+    /**
+     * 访问 SSO 登录页，确保服务端下发带 flowKey 的 COOKIE_INFO（最多尝试两次）。
+     *
+     * 首次请求失败时追加时间戳参数重试，以绕过可能存在的页面缓存。
+     *
+     * @throws AuthException 两次尝试仍未拿到 flowKey（例如当前已登录、请求被拦截）
+     */
+    private fun ensureFlowKey(): String {
+        repeat(PRIMING_ATTEMPTS) { index ->
+            val attempt = index + 1
+            clearFlowKeyCookie()
+            primeLoginPage(withCacheBuster = attempt > 1)
+            val flowKey = getFlowKey()
+            if (flowKey.isNotBlank()) {
+                logger.debug("ensureFlowKey: 已获取 flowKey（${flowKey.length} 字符，第 $attempt 次尝试）")
+                return flowKey
+            }
+            logger.warn("ensureFlowKey: 未获取到 COOKIE_INFO/flowKey（第 $attempt 次尝试）")
+        }
+        logger.warn("ensureFlowKey: 放弃。当前 cookie: ${cookieStore.joinToString { it.name }}")
+        throw AuthException(
+            "SSO 未下发 flowKey（COOKIE_INFO cookie 缺失或无法解析），" +
+                "可能当前已登录或网络请求被拦截，请稍后重试"
         )
-        val initUrl = "$SSO_BASE/login?service=$service"
-        redirectClient.newCall(Request.Builder().url(initUrl).get().build()).execute().close()
-
-        val req = Request.Builder().url("$SSO_BASE/api/reset/rules").get().build()
-        val resp = client.newCall(req).execute()
-        val body = resp.body.string()
-        resp.close()
-
-        val json = JSONObject(body)
-        if (json.optInt("code") != 200) throw AuthException("获取公钥失败: $body")
-
-        json.getJSONObject("data")
-            .getJSONObject("encrypt")
-            .getString("publicKey")
     }
 
-    /** 从 COOKIE_INFO cookie 解析 flowKey */
+    /** GET 登录页以触发 COOKIE_INFO 下发；[withCacheBuster] 为 true 时追加时间戳避免缓存。 */
+    private fun primeLoginPage(withCacheBuster: Boolean) {
+        val service = java.net.URLEncoder.encode(UC_LOGIN_SERVICE, "UTF-8")
+        val cacheBuster = if (withCacheBuster) "&_t=${System.currentTimeMillis()}" else ""
+        val initUrl = "$ssoBase/login?service=$service$cacheBuster"
+        logger.debug("primeLoginPage: GET $initUrl")
+        redirectClient.newCall(Request.Builder().url(initUrl).get().build()).execute().close()
+    }
+
+    /** 从 SSO 域下的 COOKIE_INFO cookie 解析 flowKey */
     private fun getFlowKey(): String {
-        val raw = getCookie("COOKIE_INFO") ?: return ""
+        val raw = cookieStore.firstOrNull { it.name == COOKIE_INFO && it.matches(ssoUrl) }?.value
+            ?: return ""
         return try {
             val json = JSONObject(java.net.URLDecoder.decode(raw, "UTF-8"))
-            json.optJSONObject("data")?.optString("flowKey") ?: ""
-        } catch (_: Exception) { "" }
+            json.optJSONObject("data")?.optString("flowKey").orEmpty()
+        } catch (exception: Exception) {
+            logger.warn("getFlowKey: COOKIE_INFO 解析失败: ${exception.message}")
+            ""
+        }
     }
 
-    /** 步骤 2: 查询是否需要验证码 / MFA */
+    /** 清除内存中的 COOKIE_INFO，强制下一次 [ensureFlowKey] 重新获取 flowKey。 */
+    private fun clearFlowKeyCookie() {
+        cookieStore.removeAll { it.name == COOKIE_INFO }
+    }
+
+    /** 服务端是否返回 flowKey 缺失/失效。 */
+    private fun LoginResult.isFlowKeyMissing(): Boolean =
+        code in FLOWKEY_MISSING_CODES || message.contains("flowkey", ignoreCase = true)
+
+    // ── SSO API ──────────────────────────────────────────────
+
+    /** 步骤 1+2: 获取 flowKey 与 SM2 公钥；拿不到 flowKey 时抛 [AuthException] */
+    suspend fun getPublicKey(): String = withContext(Dispatchers.IO) {
+        ensureFlowKey()
+
+        val req = Request.Builder().url("$ssoBase/api/reset/rules").get().build()
+        client.newCall(req).execute().use { resp ->
+            val body = resp.body.string()
+            val json = JSONObject(body)
+            if (json.optInt("code") != 200) throw AuthException("获取公钥失败: $body")
+            json.getJSONObject("data")
+                .getJSONObject("encrypt")
+                .getString("publicKey")
+        }
+    }
+
+    /** 步骤 3: 查询是否需要验证码 / MFA（flowKey 缺失时先重新获取） */
     suspend fun infoQuery(): JSONObject = withContext(Dispatchers.IO) {
+        val flowKey = getFlowKey().ifBlank { ensureFlowKey() }
         val body = JSONObject().apply {
             put("username", "")
-            put("flowKey", getFlowKey())
+            put("flowKey", flowKey)
         }
 
         val req = Request.Builder()
-            .url("$SSO_BASE/info-query")
+            .url("$ssoBase/info-query")
             .post(body.toString().toRequestBody(JSON_MEDIA))
             .build()
 
-        val resp = client.newCall(req).execute()
-        val respBody = resp.body.string()
-        resp.close()
-        JSONObject(respBody)
+        client.newCall(req).execute().use { resp ->
+            JSONObject(resp.body.string())
+        }
     }
 
-    /** 步骤 3+4: SM2 加密密码并登录 */
+    /** 步骤 4+5: SM2 加密密码并登录；服务端返回 flowKey 失效时重新 priming 后重试一次 */
     suspend fun login(username: String, password: String, publicKey: String): LoginResult =
         withContext(Dispatchers.IO) {
-            val encrypted = encryptPassword(password, publicKey)
+            try {
+                if (getFlowKey().isBlank()) ensureFlowKey()
+                val result = postLogin(username, encryptPassword(password, publicKey))
+                if (!result.isFlowKeyMissing()) return@withContext result
 
-            val body = JSONObject().apply {
-                put("flowKey", getFlowKey())
-                put("username", username)
-                put("password", encrypted)
+                logger.warn("login: flowKey 失效（${result.code}），重新获取后重试一次")
+                ensureFlowKey()
+                postLogin(username, encryptPassword(password, publicKey))
+            } finally {
+                // 一次性凭据仅在本次密码登录期间有效，失败或取消也不能复用。
+                clearFlowKeyCookie()
             }
-
-            val req = Request.Builder()
-                .url("$SSO_BASE/username-password/login")
-                .post(body.toString().toRequestBody(JSON_MEDIA))
-                .build()
-
-            val resp = client.newCall(req).execute()
-            val respBody = resp.body.string()
-            resp.close()
-
-            val json = JSONObject(respBody)
-            LoginResult(
-                code = json.optInt("code"),
-                message = json.optString("msg", ""),
-                serviceUrl = json.optJSONObject("data")?.optString("service"),
-                rawJson = json
-            )
         }
+
+    /** 发送一次密码登录请求（flowKey 取自当前 COOKIE_INFO cookie）。 */
+    private fun postLogin(username: String, encryptedPassword: String): LoginResult {
+        val body = JSONObject().apply {
+            put("flowKey", getFlowKey())
+            put("username", username)
+            put("password", encryptedPassword)
+        }
+
+        val req = Request.Builder()
+            .url("$ssoBase/username-password/login")
+            .post(body.toString().toRequestBody(JSON_MEDIA))
+            .build()
+
+        val json = client.newCall(req).execute().use { resp ->
+            JSONObject(resp.body.string())
+        }
+        return LoginResult(
+            code = json.optInt("code"),
+            message = json.optString("msg", ""),
+            serviceUrl = json.optJSONObject("data")?.optString("service"),
+            rawJson = json
+        )
+    }
 
     /** 通过 casLogin 端点建立系统 session（携带 SSO TGC），非 2xx 抛 AuthException */
     suspend fun casLogin(endpoint: CasEndpoint) = withContext(Dispatchers.IO) {
         val service = java.net.URLEncoder.encode(endpoint.casLoginUrl, "UTF-8")
-        val url = "$SSO_BASE/login?service=$service"
+        val url = "$ssoBase/login?service=$service"
         logger.debug("casLogin: ${endpoint.name} — GET $url")
         redirectClient.newCall(Request.Builder()
             .url(url)
@@ -396,7 +472,7 @@ val client: OkHttpClient =
     suspend fun verifySession(): Boolean = withContext(Dispatchers.IO) {
         val service = java.net.URLEncoder.encode(
             casEndpoints.first().casLoginUrl, "UTF-8")
-        val url = "$SSO_BASE/login?service=$service"
+        val url = "$ssoBase/login?service=$service"
         logger.info("verifySession: GET $url")
         val resp = client.newCall(Request.Builder().url(url).get().build()).execute()
         try {
@@ -454,18 +530,68 @@ val client: OkHttpClient =
         }
     }
 
-    /** 一键登录（SSO + 教务系统 session） */
+    /**
+     * 一键登录（SSO + 业务系统 session）。
+     *
+     * 已持有有效 TGC 时跳过密码登录（避免在“已登录”状态下重新 priming 拿不到
+     * flowKey 而误报「Flowkey未找到」）；密码登录成功后即使业务系统 session
+     * 建立失败也只记录警告，不再把已成功的登录整体抛成失败。
+     */
     suspend fun fullLogin(username: String, password: String): LoginResult {
         logger.debug("fullLogin: START username=$username")
-        val publicKey = getPublicKey()
-        runCatching { infoQuery() }
-        val result = login(username, password, publicKey)
+
+        // 1) 已有有效 SSO 会话：直接建立业务系统 session
+        clearFlowKeyCookie()
+        val hasTgc = cookieStore.any { it.name == "TGC" && it.matches(ssoUrl) }
+        if (hasTgc && runCatching { verifySession() }.getOrDefault(false)) {
+            logger.info("fullLogin: 已存在有效的 SSO 会话（TGC 有效），跳过密码登录")
+            establishBusinessSessions()
+            persistCookiesBestEffort()
+            return LoginResult(
+                code = CODE_SUCCESS,
+                message = "已登录",
+                serviceUrl = null,
+                rawJson = JSONObject().apply {
+                    put("code", CODE_SUCCESS)
+                    put("msg", "已登录")
+                }
+            )
+        }
+
+        // 2) 正常密码登录流程
+        val result = try {
+            val publicKey = getPublicKey()
+            runCatching { infoQuery() }.onFailure {
+                logger.debug("fullLogin: infoQuery 失败（忽略，继续登录）: ${it.message}")
+            }
+            login(username, password, publicKey)
+        } finally {
+            // 公钥请求等预登录步骤也可能提前失败。
+            clearFlowKeyCookie()
+        }
         logger.debug("fullLogin: code=${result.code} ${result.message}")
+
         if (result.isSuccess) {
-            casEndpoints.forEach { casLogin(it) }
-            runCatching { persistCookies() }
+            establishBusinessSessions()
+            persistCookiesBestEffort()
         }
         return result
+    }
+
+    /** 建立所有已注册业务系统（CAS 端点）的 session；单个失败不影响登录结果。 */
+    private suspend fun establishBusinessSessions() {
+        casEndpoints.forEach { endpoint ->
+            runCatching { casLogin(endpoint) }.onFailure {
+                logger.warn("fullLogin: casLogin ${endpoint.name} 失败（可稍后重试）: ${it.message}")
+            }
+        }
+    }
+
+    /** 持久化 cookie；失败只记录警告，不影响登录结果。 */
+    private suspend fun persistCookiesBestEffort() {
+        runCatching { persistCookies() }.onFailure {
+            logger.warn("fullLogin: 持久化 cookie 失败: ${it.message}")
+        }
     }
 }
 

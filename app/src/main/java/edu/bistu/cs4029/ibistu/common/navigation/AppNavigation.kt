@@ -1,16 +1,8 @@
 package edu.bistu.cs4029.ibistu.common.navigation
 
 import android.util.Log
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Today
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,29 +12,36 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import edu.bistu.cs4029.ibistu.R
 import edu.bistu.cs4029.ibistu.common.state.AppState
-import edu.bistu.cs4029.ibistu.food.EatWhatPage
-import edu.bistu.cs4029.ibistu.navigate.NavigationPage
+import edu.bistu.cs4029.ibistu.common.ui.theme.InkColorScheme
 import edu.bistu.cs4029.ibistu.profile.ProfilePage
-import edu.bistu.cs4029.ibistu.schedule.HomePage
 import edu.bistu.cs4029.ibistu.schedule.ExamPage
+import edu.bistu.cs4029.ibistu.schedule.HomePage
 import edu.bistu.cs4029.ibistu.settings.SettingsPage
 import edu.bistu.cs4029.ibistu.text.SplashScreen
 import edu.bistu.cs4029.ibistu.today.TodayCampusPage
@@ -53,59 +52,76 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "AppNavigation"
 
+/** 界面重建时仅恢复浏览位置。凭据和课表仍由原有会话恢复流程加载。 */
+@Composable
+internal fun rememberAppState(): AppState {
+    val context = LocalContext.current.applicationContext
+    val saver = remember(context) {
+        listSaver<AppState, Any>(
+            save = { listOf(it.termCode, it.currentWeek, it.showExamPage) },
+            restore = { saved ->
+                AppState(context).apply {
+                    termCode = saved[0] as String
+                    currentWeek = saved[1] as Int
+                    showExamPage = saved[2] as Boolean
+                }
+            }
+        )
+    }
+    return rememberSaveable(saver = saver) { AppState(context) }
+}
+
 /** 应用根节点：闪屏淡出时内容同步淡入（交叉淡化）。闪屏期间后台恢复会话。 */
 @Composable
 fun IBistuRoot() {
-    val context = LocalContext.current
-    var contentVisible by remember { mutableStateOf(false) }
-    val state = remember { AppState(context) }
-    var showSplash by rememberSaveable { mutableStateOf(state.showSplashGreeting) }
+    val state = rememberAppState()
+    LaunchedEffect(state) { restoreSession(state) }
 
-
-    LaunchedEffect(state) {
-        restoreSession(state)
-        // 如果禁用了闪屏，立即显示内容
-        if (!state.showSplashGreeting) {
-            contentVisible = true
-        }
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 底层：内容在闪屏开始淡出时交叉淡入（或直接显示）
-        AnimatedVisibility(
-            visible = contentVisible,
-            enter = fadeIn(
-                animationSpec = tween(durationMillis = 800, easing = FastOutSlowInEasing)
-            ) + slideInVertically(
-                animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
-                initialOffsetY = { it / 20 }
-            )
-        ) {
+    MaterialTheme(colorScheme = if (state.inkMode) InkColorScheme else MaterialTheme.colorScheme) {
+        Surface(modifier = Modifier.fillMaxSize()) {
+            GreetingHost(enabled = state.showSplashGreeting, inkMode = state.inkMode) {
                 if (state.isRestoring) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator()
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                "加载中...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (!state.inkMode) {
+                                CircularProgressIndicator()
+                                Spacer(Modifier.height(12.dp))
+                            }
+                            Text("加载中...", style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 } else {
                     IBistuApp(state = state)
                 }
             }
+        }
+    }
+}
 
-        // 顶层：透明背景闪屏（只在启用时显示）
-        if (showSplash && state.showSplashGreeting) {
+/** 只保存寄语是否仍在展示，重建后由它决定主页可见性。 */
+@Composable
+internal fun GreetingHost(enabled: Boolean, inkMode: Boolean = false, content: @Composable () -> Unit) {
+    var showGreeting by rememberSaveable { mutableStateOf(enabled) }
+    var fading by remember { mutableStateOf(false) }
+    val greetingVisible = enabled && showGreeting
+
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = !greetingVisible || fading,
+            enter = if (inkMode) EnterTransition.None else fadeIn(
+                animationSpec = tween(durationMillis = 800, easing = FastOutSlowInEasing)
+            ) + slideInVertically(
+                animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+                initialOffsetY = { it / 20 }
+            )
+        ) {
+            content()
+        }
+        if (greetingVisible) {
             SplashScreen(
-                onFadeStart = { contentVisible = true },
-                onTimeout = { showSplash = false }
+                onFadeStart = { fading = true },
+                onTimeout = { showGreeting = false },
+                inkMode = inkMode
             )
         }
     }
@@ -119,16 +135,9 @@ fun IBistuApp(state: AppState) {
 
     NavigationSuiteScaffold(
         navigationSuiteItems = {
-            AppDestination.entries.filter { it.showInNavigation }.forEach { destination ->
+            AppDestination.entries.forEach { destination ->
                 item(
-                    icon = {
-                        destination.icon?.let { icon ->
-                            Icon(imageVector = icon, contentDescription = destination.label)
-                        } ?: Icon(
-                            painter = painterResource(destination.iconRes!!),
-                            contentDescription = destination.label
-                        )
-                    },
+                    icon = { Icon(destination.icon, contentDescription = destination.label) },
                     label = { Text(destination.label) },
                     selected = destination == currentDestination,
                     onClick = { currentDestination = destination }
@@ -146,17 +155,12 @@ fun IBistuApp(state: AppState) {
                 onOpenExams = {
                     state.showExamPage = true
                     currentDestination = AppDestination.SCHEDULE
-                },
-                onOpenFood = { currentDestination = AppDestination.FOOD }
+                }
             )
             AppDestination.SCHEDULE -> {
                 if (state.showExamPage) ExamPage(state)
                 else HomePage(state)
             }
-            AppDestination.NAVIGATION -> NavigationPage(state)
-            AppDestination.FOOD -> EatWhatPage(
-                showThursdayReminder = state.showCrazyThursdayReminder
-            )
             AppDestination.SETTINGS -> SettingsPage(state)
             AppDestination.PROFILE -> ProfilePage(state, scope)
         }
@@ -268,14 +272,10 @@ private suspend fun restoreSession(state: AppState) {
 
 private enum class AppDestination(
     val label: String,
-    val icon: ImageVector? = null,
-    val iconRes: Int? = null,
-    val showInNavigation: Boolean = true
+    val icon: ImageVector
 ) {
     TODAY("今日", Icons.Filled.Today),
     SCHEDULE("课表", Icons.Filled.CalendarMonth),
-    NAVIGATION("导航", Icons.Filled.Place),
-    FOOD("吃啥", iconRes = R.drawable.ic_chicken_leg, showInNavigation = false),
     SETTINGS("设置", Icons.Filled.Settings),
     PROFILE("登录", Icons.Filled.Person)
 }

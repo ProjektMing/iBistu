@@ -370,11 +370,7 @@ internal object ScheduleWidgetFormatter {
     }
 
     private fun weekNumberOn(schedule: ScheduleData, date: LocalDate): Int? =
-        schedule.termWeeks.values.firstOrNull { week ->
-            val start = parseDate(week.startDate)
-            val end = parseDate(week.endDate)
-            start != null && end != null && !date.isBefore(start) && !date.isAfter(end)
-        }?.weekNumber
+        ScheduleUtils.weekNumberOn(schedule.termWeeks, date)
 
     private fun coursesOn(
         schedule: ScheduleData,
@@ -433,6 +429,5 @@ internal object ScheduleWidgetFormatter {
         else -> "周日"
     }
 
-    private fun parseDate(raw: String): LocalDate? = runCatching { LocalDate.parse(raw.take(10)) }.getOrNull()
     private fun parseTime(raw: String): LocalTime? = runCatching { LocalTime.parse(raw) }.getOrNull()
 }

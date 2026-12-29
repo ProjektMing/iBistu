@@ -29,7 +29,10 @@ GET /api/reset/rules
 
 ### 1.2 获取 flowKey
 
-首次访问 SSO 时服务器 Set-Cookie `COOKIE_INFO`（URL-encoded JSON），含 `data.flowKey`。后续所有 POST 需携带此字段。
+首次访问 SSO 登录页时服务器 Set-Cookie `COOKIE_INFO`（URL-encoded JSON），含 `data.flowKey`。本次登录的查询和密码提交需携带此字段。登录结束后丢弃该 Cookie，失败后再次尝试时必须重新获取，不从持久化存储恢复。
+
+> 只有渲染登录页的请求才会下发 `COOKIE_INFO`。若客户端已持有有效 TGC，`GET /login?service=...`
+> 会直接 302 到业务系统换取 ticket，不再下发 `COOKIE_INFO`；此时应跳过密码登录，直接建立业务 session。
 
 ### 1.3 登录
 
@@ -65,8 +68,11 @@ Content-Type: application/json
 | 666666 | 登录成功 |
 | 600901 | 未找到 TGC |
 | 170002 | 用户名或密码错误 |
-| 180046 | FlowKey 未找到 |
+| 180040 | flowKey 缺失/失效（实测 `msg` 为 `Flowkey未找到`） |
 | 180028 | 登录失败次数过多，锁定30分钟 |
+
+> 注：旧文档把 flowKey 错误记录为 `180046`，2026-10 实测返回 `180040`（消息 `Flowkey未找到`）。
+> iBistu 会在 flowKey 缺失时自动重新 priming 一次，并在服务端返回该错误码时重新获取 flowKey 后重试登录。
 
 ---
 

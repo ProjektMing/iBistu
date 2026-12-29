@@ -7,6 +7,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
@@ -19,16 +20,27 @@ private val LightColorScheme = lightColorScheme(
     primary = Purple40,
     secondary = PurpleGrey40,
     tertiary = Pink40
+)
 
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+/** 墨水屏使用黑色文本和轮廓，避免依赖色相区分内容。 */
+internal val InkColorScheme = lightColorScheme(
+    primary = Color.Black, onPrimary = Color.White,
+    secondary = Color.Black, onSecondary = Color.White,
+    tertiary = Color.Black, onTertiary = Color.White,
+    primaryContainer = Color.White, onPrimaryContainer = Color.Black,
+    secondaryContainer = Color.Black, onSecondaryContainer = Color.White,
+    tertiaryContainer = Color.White, onTertiaryContainer = Color.Black,
+    background = Color.White, onBackground = Color.Black,
+    surface = Color.White, onSurface = Color.Black,
+    surfaceVariant = Color.White, onSurfaceVariant = Color.Black,
+    surfaceTint = Color.Transparent, surfaceBright = Color.White, surfaceDim = Color.LightGray,
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
+    surfaceContainer = Color.White, surfaceContainerHigh = Color.White,
+    surfaceContainerHighest = Color.LightGray,
+    outline = Color.Black, outlineVariant = Color.Black,
+    inverseSurface = Color.Black, inverseOnSurface = Color.White, inversePrimary = Color.White,
+    error = Color.Black, onError = Color.White,
+    errorContainer = Color.White, onErrorContainer = Color.Black
 )
 
 @Composable

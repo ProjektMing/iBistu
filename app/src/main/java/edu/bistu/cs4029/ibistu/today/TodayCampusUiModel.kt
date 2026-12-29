@@ -3,6 +3,7 @@ package edu.bistu.cs4029.ibistu.today
 import edu.bistu.cs4029.ibistu.schedule.Course
 import edu.bistu.cs4029.ibistu.schedule.Exam
 import edu.bistu.cs4029.ibistu.schedule.ScheduleUtils
+import edu.bistu.cs4029.ibistu.schedule.TermWeek
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -30,19 +31,22 @@ data class TodayCampusUiModel(
  *
  * @param courses 当前缓存的课程。
  * @param exams 当前缓存的考试。
- * @param currentWeek 当前教学周。
+ * @param currentWeek 缺少校历时使用的周次。
+ * @param termWeeks 教务校历，提供时按实际日期确定教学周。
  * @param now 构建模型使用的时间，测试可传入固定值。
  */
 fun buildTodayCampusUiModel(
     courses: List<Course>,
     exams: List<Exam>,
     currentWeek: Int,
-    now: LocalDateTime = LocalDateTime.now()
+    now: LocalDateTime = LocalDateTime.now(),
+    termWeeks: Map<Int, TermWeek> = emptyMap()
 ): TodayCampusUiModel {
+    val week = if (termWeeks.isEmpty()) currentWeek else ScheduleUtils.weekNumberOn(termWeeks, now.toLocalDate())
     val todayCourses = courses
         .filter { course ->
-            course.dayOfWeek == now.dayOfWeek.value &&
-                ScheduleUtils.isCourseInWeek(course.week, currentWeek)
+            week != null && course.dayOfWeek == now.dayOfWeek.value &&
+                ScheduleUtils.isCourseInWeek(course.week, week)
         }
         .sortedWith(compareBy<Course> { it.beginTime }.thenBy { it.beginSection })
 
@@ -105,7 +109,7 @@ fun buildTodayCampusUiModel(
     return TodayCampusUiModel(
         greeting = greetingForHour(now.hour),
         dateLabel = now.format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)),
-        weekLabel = "第 $currentWeek 周",
+        weekLabel = week?.let { "第 $it 周" } ?: "非教学周",
         todayCourses = todayCourses,
         highlightedCourse = nextCourse,
         highlightedLabel = highlightedLabel,

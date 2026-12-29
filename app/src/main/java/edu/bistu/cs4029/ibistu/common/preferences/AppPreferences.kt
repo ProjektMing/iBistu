@@ -33,9 +33,11 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_SHOW_SPLASH_GREETING, true)
         set(value) = prefs.edit().putBoolean(KEY_SHOW_SPLASH_GREETING, value).apply()
 
-    var showCrazyThursdayReminder: Boolean
-        get() = prefs.getBoolean(KEY_CRAZY_THURSDAY_REMINDER, true)
-        set(value) = prefs.edit().putBoolean(KEY_CRAZY_THURSDAY_REMINDER, value).apply()
+    /** 使用高对比度黑白主题并减少动画。 */
+    var inkMode: Boolean
+        get() = prefs.getBoolean(KEY_INK_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_INK_MODE, value).apply()
+
     /**
      * 解除静音的目标时间戳（毫秒），0 表示当前没有待解除的静音。
      * 用于处理课程重叠：每节课都会将解除时间延长 45 分钟。
@@ -98,7 +100,7 @@ class AppPreferences(context: Context) {
         private const val KEY_CLASS_REMINDER_LEAD_MINUTES = "class_reminder_lead_minutes"
         private const val KEY_CLASS_REMINDER_SCHEDULE_SNAPSHOT = "class_reminder_schedule_snapshot"
         private const val KEY_SHOW_SPLASH_GREETING = "show_splash_greeting"
-        private const val KEY_CRAZY_THURSDAY_REMINDER = "crazy_thursday_reminder"
+        private const val KEY_INK_MODE = "ink_mode"
         private const val KEY_UNMUTE_UNTIL = "unmute_until"
         private const val KEY_SAVED_FILTER = "saved_interruption_filter"
         private const val KEY_SCHEDULE_SNAPSHOT = "schedule_snapshot"

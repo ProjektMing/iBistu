@@ -6,8 +6,6 @@ import edu.bistu.cs4029.ibistu.schedule.TermWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
 
 /**
  * One local-time course reminder occurrence.
@@ -133,14 +131,7 @@ object ClassReminderPlanner {
             .toList()
     }
 
-    private fun String.toLocalDateOrNull(): LocalDate? {
-        if (length < 10) return null
-        return try {
-            LocalDate.parse(take(10), DateTimeFormatter.ISO_LOCAL_DATE)
-        } catch (_: DateTimeParseException) {
-            null
-        }
-    }
+    private fun String.toLocalDateOrNull(): LocalDate? = ScheduleUtils.parseTermDate(this)
 }
 
 internal fun String.toClassReminderLocalTimeOrNull(): LocalTime? {

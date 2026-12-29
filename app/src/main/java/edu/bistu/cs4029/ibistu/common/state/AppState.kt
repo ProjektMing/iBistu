@@ -81,7 +81,8 @@ class AppState(context: Context) {
     var classReminderEnabled by mutableStateOf(prefs.isClassReminderEnabled)
     var classReminderLeadMinutes by mutableIntStateOf(prefs.classReminderLeadMinutes)
     var showSplashGreeting by mutableStateOf(prefs.showSplashGreeting)
-    var showCrazyThursdayReminder by mutableStateOf(prefs.showCrazyThursdayReminder)
+    var inkMode by mutableStateOf(prefs.inkMode)
+        private set
 
     var exams by mutableStateOf<List<Exam>>(emptyList())
     var showExamPage by mutableStateOf(false)
@@ -103,11 +104,12 @@ class AppState(context: Context) {
     private var emptyClassroomQueryGeneration = 0L
 
     fun applySchedule(schedule: ScheduleData) {
+        val sameTerm = termCode.isNotBlank() && termCode == schedule.termCode
         termCode = schedule.termCode
         termName = schedule.termName
         courses = schedule.courses
-        // 仅在获取到有效数据时才更新教学周日期，避免网络瞬时失败覆盖缓存
-        if (schedule.termWeeks.isNotEmpty()) {
+        // 同学期刷新允许沿用缓存，切换学期时不能沿用上一学期的校历。
+        if (!sameTerm || schedule.termWeeks.isNotEmpty()) {
             termWeeks = schedule.termWeeks
         }
         exams = emptyList()
@@ -120,7 +122,11 @@ class AppState(context: Context) {
             termWeeks.keys.minOrNull() ?: 1
         )
         weekRange = minWeek..(maxWeek + 1)
-        currentWeek = weekRange.first
+        currentWeek = if (sameTerm) {
+            currentWeek.coerceIn(weekRange)
+        } else {
+            ScheduleUtils.weekNumberOn(termWeeks, LocalDate.now()) ?: weekRange.first
+        }
 
         // 首次加载或用户未手动选择时，自动选中当前学期
         if (selectedTermName.isBlank()) {
@@ -216,10 +222,12 @@ class AppState(context: Context) {
         prefs.showSplashGreeting = enabled
     }
 
-    fun toggleCrazyThursdayReminder(enabled: Boolean) {
-        showCrazyThursdayReminder = enabled
-        prefs.showCrazyThursdayReminder = enabled
+    /** 即时切换墨水屏模式并保存选择。 */
+    fun toggleInkMode(enabled: Boolean) {
+        inkMode = enabled
+        prefs.inkMode = enabled
     }
+
     /** 设置自动静音开关并同步调度闹钟。 */
     fun toggleAutoMute(enabled: Boolean) {
         autoMuteEnabled = enabled
@@ -380,9 +388,7 @@ class AppState(context: Context) {
 
         emptyClassroomQueryJob = CoroutineScope(Dispatchers.IO).launch {
             try {
-                val weekStart = selectedWeekStart
-                    ?.substringBefore(' ')
-                    ?.let { runCatching { LocalDate.parse(it, dateFormatter) }.getOrNull() }
+                val weekStart = selectedWeekStart?.let(ScheduleUtils::parseTermDate)
                 val queryDate = weekStart?.plusDays((dayOfWeek - 1).toLong()) ?: run {
                     val today = LocalDate.now()
                     val targetDay = DayOfWeek.of(dayOfWeek)

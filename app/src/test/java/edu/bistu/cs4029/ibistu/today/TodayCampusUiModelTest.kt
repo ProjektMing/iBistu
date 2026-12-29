@@ -2,6 +2,7 @@ package edu.bistu.cs4029.ibistu.today
 
 import edu.bistu.cs4029.ibistu.schedule.Course
 import edu.bistu.cs4029.ibistu.schedule.Exam
+import edu.bistu.cs4029.ibistu.schedule.TermWeek
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -68,6 +69,24 @@ class TodayCampusUiModelTest {
         assertEquals(listOf("本周课程"), model.todayCourses.map { it.name })
         assertNull(model.highlightedCourse)
         assertEquals("今日课程已完成", model.highlightedLabel)
+    }
+
+    @Test
+    fun todayUsesCalendarRatherThanTheWeekBeingBrowsed() {
+        val weeks = mapOf(3 to TermWeek(3, "2026/7/27 00:00:00", "2026-8-2T23:59:59"))
+        val courses = listOf(
+            course("本周", 1, "08:00", "09:35", "3周"),
+            course("下周", 1, "10:00", "11:35", "4周")
+        )
+        val monday = LocalDateTime.of(2026, 7, 27, 8, 0)
+        val today = buildTodayCampusUiModel(courses, emptyList(), 4, monday, weeks)
+        assertEquals("第 3 周", today.weekLabel)
+        assertEquals("本周", today.todayCourses.single().name)
+        val sunday = buildTodayCampusUiModel(courses, emptyList(), 4, monday.plusDays(6), weeks)
+        assertEquals("第 3 周", sunday.weekLabel)
+        val outside = buildTodayCampusUiModel(courses, emptyList(), 4, monday.plusWeeks(1), weeks)
+        assertTrue(outside.todayCourses.isEmpty())
+        assertEquals("非教学周", outside.weekLabel)
     }
 
     private fun course(

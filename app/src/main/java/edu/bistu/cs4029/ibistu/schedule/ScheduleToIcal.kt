@@ -6,7 +6,6 @@ import android.util.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -186,8 +185,7 @@ object ScheduleToIcal {
         val weekStart = weekInfo?.startDate ?: return null
 
         // 处理 "2026-06-29 00:00:00" 格式（带时间部分）或 "2026-06-29" 格式
-        val datePart = weekStart.substringBefore(' ').substringBefore('T')
-        val weekStartDate = LocalDate.parse(datePart, DateTimeFormatter.ISO_LOCAL_DATE)
+        val weekStartDate = ScheduleUtils.parseTermDate(weekStart) ?: return null
         // dayOfWeek: 1=Monday ... 7=Sunday
         val dayOffset = course.dayOfWeek - 1
         val courseDate = weekStartDate.plusDays(dayOffset.toLong())
@@ -216,8 +214,7 @@ object ScheduleToIcal {
     ): LocalDateTime? {
         val weekInfo = termWeeks[lastWeek]
         val weekStart = weekInfo?.startDate ?: return null
-        val datePart = weekStart.substringBefore(' ').substringBefore('T')
-        val weekStartDate = LocalDate.parse(datePart, DateTimeFormatter.ISO_LOCAL_DATE)
+        val weekStartDate = ScheduleUtils.parseTermDate(weekStart) ?: return null
         val courseDate = weekStartDate.plusDays((course.dayOfWeek - 1).toLong())
         val endTime = parseTime(course.endTime) ?: LocalTime.of(8, 45)
         return LocalDateTime.of(courseDate, endTime)

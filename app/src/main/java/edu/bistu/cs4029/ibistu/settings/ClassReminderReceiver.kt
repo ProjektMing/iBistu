@@ -1,15 +1,13 @@
 package edu.bistu.cs4029.ibistu.settings
 
-import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 import edu.bistu.cs4029.ibistu.MainActivity
 import edu.bistu.cs4029.ibistu.R
 import edu.bistu.cs4029.ibistu.common.preferences.AppPreferences
@@ -33,12 +31,7 @@ class ClassReminderReceiver : BroadcastReceiver() {
     }
 
     private fun showReminder(context: Context, intent: Intent) {
-        if (
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
 
         val courseName = intent.getStringExtra(EXTRA_COURSE_NAME).orEmpty()
         if (courseName.isBlank()) return
@@ -94,7 +87,12 @@ class ClassReminderReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .setContentIntent(openAppPendingIntent)
             .build()
-        manager.notify(notificationId, notification)
+        try {
+            manager.notify(notificationId, notification)
+        } catch (_: SecurityException) {
+            // 通知权限可能在检查后、发布前被撤销。
+            return
+        }
     }
 
     companion object {

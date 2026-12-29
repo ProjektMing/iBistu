@@ -1,5 +1,6 @@
 package edu.bistu.cs4029.ibistu.schedule
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -23,15 +24,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,20 +51,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.bistu.cs4029.ibistu.common.state.AppState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.ui.platform.LocalContext
 
 /** 按周展示的七列课程表首页。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,12 +82,21 @@ fun HomePage(state: AppState, modifier: Modifier = Modifier) {
     }
 
     // 已登录但课表为空（如课表尚未发布）—— 仍渲染完整 UI，保留学期切换功能
-    val context = LocalContext.current
+    BoxWithConstraints(modifier.fillMaxSize().statusBarsPadding()) {
+        ScheduleContent(state, wide = maxWidth >= 600.dp && maxWidth > maxHeight)
+    }
 
+    if (state.showEmptyClassroomSheet) {
+        EmptyClassroomSheet(state)
+    }
+}
+
+@Composable
+private fun ScheduleContent(state: AppState, wide: Boolean) {
+    val context = LocalContext.current
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
@@ -116,6 +130,7 @@ fun HomePage(state: AppState, modifier: Modifier = Modifier) {
                 onSwitchToTerm = { code, name -> state.switchToTerm(code, name) },
                 modifier = Modifier.weight(1f)
             )
+            if (wide) WeekNavigator(state = state)
             TextButton(onClick = {
                 state.showExamPage = true
             }) {
@@ -132,18 +147,8 @@ fun HomePage(state: AppState, modifier: Modifier = Modifier) {
             )
         }
         Spacer(Modifier.height(4.dp))
-        WeekNavigator(
-            currentWeek = state.currentWeek,
-            weekRange = state.weekRange,
-            onPrevious = {
-                if (state.currentWeek > state.weekRange.first) state.currentWeek--
-            },
-            onNext = {
-                if (state.currentWeek < state.weekRange.last) state.currentWeek++
-            }
-        )
+        if (!wide) WeekNavigator(Modifier.fillMaxWidth(), state)
         state.termWeeks[state.currentWeek]?.let { week ->
-            // FIXME: 切周/切学期后教学周日期可能因缓存/时区偏移不正确
             if (week.startDate.isNotBlank() || week.endDate.isNotBlank()) {
                 Text(
                     text = formatDateRange(week.startDate, week.endDate),
@@ -158,15 +163,11 @@ fun HomePage(state: AppState, modifier: Modifier = Modifier) {
         WeeklyTimeTable(
             courses = state.courses,
             currentWeek = state.currentWeek,
+            inkMode = state.inkMode,
             onLongPressCell = { dayOfWeek, section ->
                 state.queryEmptyClassroomsAt(dayOfWeek, section)
             }
         )
-    }
-
-    // 空教室结果 BottomSheet
-    if (state.showEmptyClassroomSheet) {
-        EmptyClassroomSheet(state)
     }
 }
 
@@ -257,11 +258,8 @@ private fun SemesterSelector(
 
 private fun formatDateRange(start: String, end: String): String {
     fun format(value: String): String {
-        val parts = value.substringBefore(' ').split('-')
-        if (parts.size < 3) return value
-        val month = parts[1].trimStart('0').ifBlank { "0" }
-        val day = parts[2].trimStart('0').ifBlank { "0" }
-        return "${month}月${day}日"
+        val date = ScheduleUtils.parseTermDate(value) ?: return value
+        return "${date.monthValue}月${date.dayOfMonth}日"
     }
 
     return listOf(start, end)
@@ -270,18 +268,15 @@ private fun formatDateRange(start: String, end: String): String {
 }
 
 @Composable
-private fun WeekNavigator(
-    currentWeek: Int,
-    weekRange: IntRange,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit
-) {
+private fun WeekNavigator(modifier: Modifier = Modifier, state: AppState) {
+    val currentWeek = state.currentWeek
+    val weekRange = state.weekRange
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onPrevious, enabled = currentWeek > weekRange.first) {
+        IconButton(onClick = { state.currentWeek-- }, enabled = currentWeek > weekRange.first) {
             Text("<", style = MaterialTheme.typography.titleLarge)
         }
         Text(
@@ -290,7 +285,7 @@ private fun WeekNavigator(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 16.dp)
         )
-        IconButton(onClick = onNext, enabled = currentWeek < weekRange.last) {
+        IconButton(onClick = { state.currentWeek++ }, enabled = currentWeek < weekRange.last) {
             Text(">", style = MaterialTheme.typography.titleLarge)
         }
     }
@@ -298,15 +293,22 @@ private fun WeekNavigator(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun WeeklyTimeTable(
+internal fun WeeklyTimeTable(
     courses: List<Course>,
     currentWeek: Int,
+    inkMode: Boolean,
     onLongPressCell: (dayOfWeek: Int, section: Int) -> Unit
 ) {
     val rowHeight = 52.dp
     val sectionLabelWidth = 38.dp
     val weekCourses = remember(courses, currentWeek) {
         courses.filter { ScheduleUtils.isCourseInWeek(it.week, currentWeek) }
+    }
+
+    var selectedCell by rememberSaveable(currentWeek, courses) { mutableStateOf<Pair<Int, Int>?>(null) }
+    selectedCell?.let { (day, section) ->
+        val matches = weekCourses.filter { it.covers(day, section) }
+        if (matches.isNotEmpty()) CourseOverview(courses = matches, onDismiss = { selectedCell = null })
     }
 
     Column {
@@ -329,14 +331,16 @@ private fun WeeklyTimeTable(
                         .width(dayWidth - CELL_PADDING * 2)
                         .height(cardHeight)
                 ) {
-                    TimeTableCell(course)
+                    TimeTableCell(course = course, inkMode = inkMode)
                 }
             }
 
-            // 网格单元格（上层，响应长按）
+            // 上层网格统一响应点击与长按，跨节课程每一格都可操作。
             TimetableGrid(
                 rowHeight = rowHeight,
                 sectionLabelWidth = sectionLabelWidth,
+                courses = weekCourses,
+                onSelect = { day, section -> selectedCell = day to section },
                 onLongPressCell = onLongPressCell
             )
 
@@ -384,6 +388,8 @@ private fun WeekdayHeader(sectionLabelWidth: androidx.compose.ui.unit.Dp) {
 private fun TimetableGrid(
     rowHeight: androidx.compose.ui.unit.Dp,
     sectionLabelWidth: androidx.compose.ui.unit.Dp,
+    courses: List<Course>,
+    onSelect: (Int, Int) -> Unit,
     onLongPressCell: (dayOfWeek: Int, section: Int) -> Unit
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -396,12 +402,16 @@ private fun TimetableGrid(
                 SectionLabel(section = section, width = sectionLabelWidth)
                 repeat(DAYS_PER_WEEK) { dayIndex ->
                     val dayOfWeek = dayIndex + 1
+                    val hasCourse = courses.any { it.covers(dayOfWeek, section) }
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
+                            .testTag("cell-$dayOfWeek-$section")
                             .combinedClickable(
-                                onClick = {},
+                                onClickLabel = if (hasCourse) "课程全览" else null,
+                                onClick = { if (hasCourse) onSelect(dayOfWeek, section) },
+                                onLongClickLabel = "查询空教室",
                                 onLongClick = { onLongPressCell(dayOfWeek, section) }
                             )
                     ) {
@@ -411,14 +421,14 @@ private fun TimetableGrid(
                                     .align(Alignment.CenterEnd)
                                     .width(DIVIDER_SIZE)
                                     .fillMaxHeight()
-                                    .background(GRID_COLOR)
+                                    .background(MaterialTheme.colorScheme.outlineVariant)
                             )
                         }
                     }
                 }
             }
             if (section < SECTION_COUNT) {
-                HorizontalDivider(thickness = DIVIDER_SIZE, color = GRID_COLOR)
+                HorizontalDivider(thickness = DIVIDER_SIZE, color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
     }
@@ -444,7 +454,7 @@ private fun SectionLabel(section: Int, width: androidx.compose.ui.unit.Dp) {
                 Text(
                     text = it,
                     fontSize = 7.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -452,12 +462,13 @@ private fun SectionLabel(section: Int, width: androidx.compose.ui.unit.Dp) {
 }
 
 @Composable
-private fun TimeTableCell(course: Course, modifier: Modifier = Modifier) {
+private fun TimeTableCell(modifier: Modifier = Modifier, course: Course, inkMode: Boolean) {
+    val (background, foreground) = MaterialTheme.colorScheme.courseColors(course.name.hashCode(), inkMode)
     Card(
         modifier = modifier.fillMaxSize(),
         shape = RoundedCornerShape(4.dp),
-        colors = CardDefaults.cardColors(containerColor = courseColor(course.name.hashCode())),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        colors = CardDefaults.cardColors(containerColor = background, contentColor = foreground),
+        border = if (inkMode) BorderStroke(1.dp, foreground) else null
     ) {
         Column(
             modifier = Modifier
@@ -476,13 +487,13 @@ private fun TimeTableCell(course: Course, modifier: Modifier = Modifier) {
             Text(
                 text = "${course.beginTime.take(5)}-${course.endTime.take(5)}",
                 fontSize = 8.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = foreground
             )
             if (course.classroom.isNotBlank()) {
                 Text(
                     text = course.classroom,
                     fontSize = 8.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = foreground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -491,7 +502,51 @@ private fun TimeTableCell(course: Course, modifier: Modifier = Modifier) {
     }
 }
 
-private fun courseColor(hash: Int): Color = courseColors[(hash and Int.MAX_VALUE) % courseColors.size]
+/** 使用同一组 Material 主题容器色和文本色，动态配色和暗色主题均可跟随切换。 */
+internal fun ColorScheme.courseColors(hash: Int, inkMode: Boolean): Pair<Color, Color> {
+    if (inkMode) return surface to onSurface
+    return when ((hash and Int.MAX_VALUE) % 3) {
+        0 -> primaryContainer to onPrimaryContainer
+        1 -> secondaryContainer to onSecondaryContainer
+        else -> tertiaryContainer to onTertiaryContainer
+    }
+}
+
+private fun Course.covers(day: Int, section: Int) =
+    dayOfWeek == day && section in beginSection..endSection
+
+@Composable
+private fun CourseOverview(courses: List<Course>, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("课程全览") },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                courses.forEachIndexed { index, course ->
+                    if (index > 0) HorizontalDivider()
+                    Text(course.name, style = MaterialTheme.typography.titleLarge)
+                    val day = ScheduleUtils.dayLabels[course.dayOfWeek]
+                    val sections = if (course.beginSection == course.endSection) {
+                        course.beginSection.toString()
+                    } else {
+                        "${course.beginSection}–${course.endSection}"
+                    }
+                    Text("周$day · 第${sections}节  ${course.beginTime}–${course.endTime}")
+                    Text("周次  ${course.week}")
+                    if (course.teacher.isNotBlank()) Text("教师  ${course.teacher}")
+                    if (course.campus.isNotBlank()) Text("校区  ${course.campus}")
+                    if (course.classroom.isNotBlank()) Text("教室  ${course.classroom}")
+                    if (course.code.isNotBlank()) Text("课程号  ${course.code}")
+                    if (course.credit.isNotBlank()) Text("学分  ${course.credit}")
+                }
+            }
+        }
+    )
+}
 
 // ── 空教室查询 BottomSheet ────────────────────────────────
 
@@ -672,27 +727,8 @@ private const val DAYS_PER_WEEK = 7
 private const val SECTION_COUNT = 12
 private val DIVIDER_SIZE = 0.5.dp
 private val CELL_PADDING = 1.5.dp
-private val GRID_COLOR = Color(0xFFE0E0E0)
 
 private val sectionStartTimes = listOf(
     "08:00", "08:50", "09:50", "10:40", "11:30", "13:30", "14:20",
     "15:20", "16:10", "18:30", "19:20", "20:10"
-)
-
-private val sectionEndTimes = listOf(
-    "08:50", "09:50", "10:40", "11:30", "12:20", "14:20", "15:20",
-    "16:10", "17:00", "19:20", "20:10", "21:00"
-)
-
-private val courseColors = listOf(
-    Color(0xFFE3F2FD),
-    Color(0xFFE8F5E9),
-    Color(0xFFFFF3E0),
-    Color(0xFFF3E5F5),
-    Color(0xFFE0F7FA),
-    Color(0xFFFFEBEE),
-    Color(0xFFF1F8E9),
-    Color(0xFFFFF8E1),
-    Color(0xFFE8EAF6),
-    Color(0xFFFCE4EC)
 )

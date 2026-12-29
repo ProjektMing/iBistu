@@ -34,8 +34,7 @@ fun TodayCampusPage(
     modifier: Modifier = Modifier,
     state: AppState,
     onOpenSchedule: () -> Unit,
-    onOpenExams: () -> Unit,
-    onOpenFood: () -> Unit
+    onOpenExams: () -> Unit
 ) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
@@ -45,12 +44,13 @@ fun TodayCampusPage(
         }
     }
 
-    val model = remember(state.courses, state.exams, state.currentWeek, now) {
+    val model = remember(state.courses, state.exams, state.currentWeek, state.termWeeks, now) {
         buildTodayCampusUiModel(
             courses = state.courses,
             exams = state.exams,
             currentWeek = state.currentWeek,
-            now = now
+            now = now,
+            termWeeks = state.termWeeks
         )
     }
 
@@ -58,8 +58,7 @@ fun TodayCampusPage(
         modifier = modifier,
         model = model,
         onOpenSchedule = onOpenSchedule,
-        onOpenExams = onOpenExams,
-        onOpenFood = onOpenFood
+        onOpenExams = onOpenExams
     )
 }
 
@@ -69,8 +68,7 @@ fun TodayCampusContent(
     modifier: Modifier = Modifier,
     model: TodayCampusUiModel,
     onOpenSchedule: () -> Unit,
-    onOpenExams: () -> Unit,
-    onOpenFood: () -> Unit
+    onOpenExams: () -> Unit
 ) {
     LazyColumn(
         modifier = modifier
@@ -89,8 +87,7 @@ fun TodayCampusContent(
         item {
             QuickActions(
                 onOpenSchedule = onOpenSchedule,
-                onOpenExams = onOpenExams,
-                onOpenFood = onOpenFood
+                onOpenExams = onOpenExams
             )
         }
         model.nextExam?.let { exam ->
@@ -276,8 +273,7 @@ private fun CourseMetaLine(icon: ImageVector, text: String) {
 @Composable
 private fun QuickActions(
     onOpenSchedule: () -> Unit,
-    onOpenExams: () -> Unit,
-    onOpenFood: () -> Unit
+    onOpenExams: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -294,12 +290,6 @@ private fun QuickActions(
             label = "考试安排",
             icon = Icons.AutoMirrored.Filled.Assignment,
             onClick = onOpenExams
-        )
-        QuickActionCard(
-            modifier = Modifier.weight(1f),
-            label = "今天吃啥",
-            icon = Icons.Filled.Restaurant,
-            onClick = onOpenFood
         )
     }
 }
@@ -566,8 +556,7 @@ private fun TodayCampusPagePreview() {
         TodayCampusContent(
             model = previewTodayCampusModel(),
             onOpenSchedule = {},
-            onOpenExams = {},
-            onOpenFood = {}
+            onOpenExams = {}
         )
     }
 }

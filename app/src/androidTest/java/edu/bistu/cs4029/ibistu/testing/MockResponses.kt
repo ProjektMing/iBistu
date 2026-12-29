@@ -1,5 +1,7 @@
 package edu.bistu.cs4029.ibistu.testing
 
+import java.net.URLEncoder
+
 /**
  * 预置的模拟 HTTP 响应体（对应教务系统 SSO 和 API 返回值）。
  * 所有 JSON 均来自真实接口的实际返回值结构。
@@ -51,6 +53,27 @@ object MockResponses {
         "data": null
     }
     """.trimIndent()
+
+    /** flowKey 缺失/失效（实测 SSO 返回 180040） */
+    val FLOWKEY_MISSING_RESPONSE = """
+    {
+        "code": 180040,
+        "msg": "Flowkey未找到",
+        "data": null
+    }
+    """.trimIndent()
+
+    /** 测试用 flowKey，与 [COOKIE_INFO_COOKIE] 中的 data.flowKey 一致 */
+    const val TEST_FLOW_KEY = "flow.test-flow-key"
+
+    /**
+     * SSO 登录页下发的 COOKIE_INFO cookie（URL-encoded JSON，含 data.flowKey）。
+     * 用 MockWebServer 模拟真实登录页时必须带上，否则 App 会拿不到 flowKey。
+     */
+    val COOKIE_INFO_COOKIE: String = run {
+        val json = """{"code":600901,"msg":"没找到TGC","data":{"flowKey":"$TEST_FLOW_KEY"}}"""
+        "COOKIE_INFO=${URLEncoder.encode(json, "UTF-8")}; Path=/; HttpOnly"
+    }
 
     /** 当前学期信息（/modules/gg/cxmrxnxq.do） */
     val CURRENT_TERM_RESPONSE = """
